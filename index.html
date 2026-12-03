@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>BPSK: baseband to passband, passband to baseband conversion and discrete wireless channel</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bad:#D32F2F;--bg:#F1F4F1;--surf:#FFFFFF;--ink:#16222B;--mut:#56656E;--grid:#DCE3DF;--one:#0B7A75;--zero:#C2185B;--pass:#5B3FD1;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#10161A;--surf:#182025;--ink:#E6EDF0;--mut:#9AAAB3;--grid:#2A363D;--one:#3CC4BC;--zero:#FF7DA6;--pass:#A394FF;--bad:#FF6B6B}}
+:root[data-theme="dark"]{--bad:#FF6B6B;color-scheme:dark;--bg:#10161A;--surf:#182025;--ink:#E6EDF0;--mut:#9AAAB3;--grid:#2A363D;--one:#3CC4BC;--zero:#FF7DA6;--pass:#A394FF}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Schibsted Grotesk",system-ui,sans-serif}
+main{max-width:980px;margin:0 auto;padding:24px 20px 40px;display:flex;flex-direction:column;gap:12px}
+h1{margin:0;font-size:clamp(1.6rem,3.4vw,2.3rem);line-height:1.1;letter-spacing:-.02em}
+p.lead{margin:0 0 6px;color:var(--mut);max-width:72ch}
+figure{margin:0;background:var(--surf);border:1px solid var(--grid);border-radius:10px;padding:12px 14px 10px}
+figcaption{font-size:.95rem;margin-bottom:8px}
+figcaption span,.note,.sub{color:var(--mut)}
+.note{font-size:.88rem;margin:6px 0 0}
+.sub{font-size:.88rem;margin:0 0 2px}
+canvas{width:100%;height:250px;display:block}
+.pair{display:grid;grid-template-columns:2fr 3fr;gap:10px}
+@media(max-width:760px){.pair{grid-template-columns:1fr}}
+.legend{display:flex;gap:18px;flex-wrap:wrap;align-items:center;font-size:.92rem;margin:0 0 10px}
+.legend span{display:flex;align-items:center;gap:6px}
+.sw{width:14px;height:14px;border-radius:3px;display:inline-block}
+.sw.one{background:var(--one)}.sw.zero{background:var(--zero)}
+.ln{display:inline-block;width:24px;height:0;border-top:3px solid var(--pass)}.ln.d{border-top:2px dashed var(--mut)}.vl{display:inline-block;width:0;height:14px;border-left:2px solid var(--ink)}
+input[type=text]{padding:6px 8px;border:1px solid var(--ink);background:transparent;color:var(--ink);border-radius:6px;font:inherit;width:13em}
+input[type=number]{padding:6px 8px;border:1px solid var(--ink);background:transparent;color:var(--ink);border-radius:6px;font:inherit;width:5.5em}
+.stat{display:flex;gap:12px;flex-wrap:wrap}.stat div{flex:1 1 210px;border:1px solid var(--grid);border-radius:10px;padding:10px 14px}.stat span{display:block;font-size:.88rem;color:var(--mut)}.stat b{display:block;font-size:1.7rem;line-height:1.2}.stat small{color:var(--mut);font-size:.85rem}
+.controls{background:var(--surf);border:1px solid var(--grid);border-radius:10px;padding:2px 14px 12px;box-shadow:0 2px 8px rgba(0,0,0,.08)}
+@media (min-width:900px) and (min-height:700px){.controls{position:sticky;top:calc(env(safe-area-inset-top,0px) + 6px);z-index:5}}
+.ctl{display:flex;gap:10px 18px;align-items:center;flex-wrap:wrap;margin-top:12px;font-size:.92rem}
+.ctl label{display:flex;gap:8px;align-items:center}
+input[type=range]{accent-color:var(--one);width:170px}
+select,.btn{padding:7px 12px;border:1px solid var(--ink);background:transparent;color:var(--ink);border-radius:6px;font:inherit;font-size:.9rem;cursor:pointer}
+.btn.go{background:var(--ink);color:var(--bg);min-width:84px}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--one);outline-offset:2px}
+.bits{display:grid;grid-template-columns:repeat(16,1fr);gap:4px}
+@media(max-width:700px){.bits{grid-template-columns:repeat(8,1fr)}}
+.bits button{padding:6px 0 4px;border:0;color:var(--bg);border-radius:6px;font:inherit;cursor:pointer;display:flex;flex-direction:column;align-items:center;line-height:1.15}
+.bits button[data-b="1"]{background:var(--one)}
+.bits button[data-b="0"]{background:var(--zero)}
+.bits button:last-child{outline:2px solid var(--ink);outline-offset:1px}
+.bits i{font-style:normal;font-weight:700;font-size:1.05rem}
+.bits small{font-size:.78rem;font-weight:600}
+</style>
+</head>
+<body>
+<main>
+<h1>BPSK: baseband to passband, passband to baseband conversion and discrete wireless channel</h1>
+<section class="controls" aria-label="Controls">
+<div class="ctl">
+<button class="btn go" id="go"></button>
+<label>Data bit frequency Rb <input type="range" id="rb" min="0.5" max="3" step="0.5" value="1"><b id="v_rb"></b></label>
+<label>Bits <select id="src"><option value="r">random</option><option value="a">alternating 1 0 1 0</option><option value="o">all ones</option></select></label>
+<label>Carrier frequency fc <input type="range" id="fc" min="1" max="6" step="0.5" value="2"><b id="v_fc"></b></label>
+</div>
+<div class="ctl">
+<label>Number of taps L <input type="number" id="ntap" min="1" max="8" step="1" value="4"></label>
+<label>SNR (Eb/N0) <input type="range" id="eb" min="0" max="14" step="1" value="8"><b id="v_eb"></b></label>
+<button class="btn" id="rt">New fading realisation</button>
+<label><input type="checkbox" id="shn" checked> show noise</label>
+<label>Number of bits to send <input type="number" id="nbits" min="1" max="1000000" step="1" value="1000" style="width:8em"></label>
+<button class="btn" id="rc">Send bits again</button>
+</div>
+</section>
+<figure>
+<figcaption><b>Data bits</b></figcaption>
+<div class="legend"><span><i class="sw one"></i>bit 1 is sent as +a</span><span><i class="sw zero"></i>bit 0 is sent as −a</span></div>
+<div class="bits" id="bits"></div>
+</figure>
+<figure><figcaption><b>Baseband signal m(t), time domain</b></figcaption><canvas id="t1"></canvas></figure>
+<figure><figcaption><b>Baseband spectrum, frequency domain</b></figcaption><canvas id="f1"></canvas></figure>
+<figure>
+<figcaption><b>BPSK signal s(t), time domain</b></figcaption>
+<div class="legend"><span><i class="sw one"></i>teal: carrier phase 0° (bit 1)</span><span><i class="sw zero"></i>rose: carrier phase 180° (bit 0)</span><span><i class="ln d"></i>reference carrier cos(2πfc·t), phase 0°</span><span><i class="vl"></i>phase flip when the bit changes</span></div>
+<canvas id="t2" style="height:300px"></canvas>
+</figure>
+<figure>
+<figcaption><b>Baseband and BPSK spectra in one plot</b></figcaption>
+<div class="legend"><span><i class="ln" style="border-top-color:var(--ink)"></i>baseband, centred at 0</span><span><i class="ln"></i>BPSK passband, centred at ±fc</span></div>
+<canvas id="f2" style="height:330px"></canvas>
+</figure>
+<figure>
+<figcaption><b>Wireless channel, discrete-time model</b></figcaption>
+<div class="pair" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr));margin-top:10px">
+<div><p class="sub">Power delay profile P[l]</p><canvas id="c_p"></canvas></div>
+<div><p class="sub">Impulse response h[l], one realisation (dashes: ±√P[l])</p><canvas id="c_h"></canvas></div>
+</div>
+</figure>
+<figure>
+<figcaption><b>Passband signal after the channel</b></figcaption>
+<div class="legend"><span><i class="sw one"></i>received phase 0° (reads as bit 1)</span><span><i class="sw zero"></i>received phase 180° (reads as bit 0)</span><span><i class="ln d" style="border-top-color:var(--mut)"></i>reference carrier, phase 0°</span><span><i class="ln" style="border-top-color:var(--mut)"></i>with noise</span></div>
+<canvas id="t3" style="height:300px"></canvas>
+<p class="sub" style="margin-top:12px">Spectrum of the received signal: lobes at −fc and +fc, axis broken between them</p>
+<div class="legend"><span><i class="ln" style="border-top-color:var(--ink)"></i>received, average of the live signal</span><span><i class="ln d" style="border-top-color:var(--pass)"></i>transmitted BPSK lobe, for comparison</span></div>
+<canvas id="f3" style="height:330px"></canvas>
+</figure>
+<figure>
+<figcaption><b>Passband to baseband conversion</b></figcaption>
+<div class="legend"><span><i class="ln" style="border-top-color:var(--mut)"></i>mixer output x(t) = 2·r(t)·cos(2πfc·t)</span><span><i class="ln" style="border-top-color:var(--ink)"></i>low-pass filter output</span><span><i class="sw one"></i>decided 1</span><span><i class="sw zero"></i>decided 0</span><span><i class="sw" style="background:var(--bad)"></i>wrong decision</span></div>
+<canvas id="t4" style="height:300px"></canvas>
+</figure>
+<figure>
+<figcaption><b>Constellation</b></figcaption>
+<div class="legend"><span><i class="sw one"></i>sent bit 1</span><span><i class="sw zero"></i>sent bit 0</span><span><i class="ln d" style="border-top-color:var(--bad)"></i>decision boundary (I = 0)</span></div>
+<canvas id="c_con" style="height:380px;max-width:520px;margin:0 auto"></canvas>
+</figure>
+<figure>
+<figcaption><b>Errors</b></figcaption>
+<div class="stat">
+<div><span>Bits transmitted</span><b id="st_n"></b></div>
+<div><span>Bits wrong</span><b id="st_e"></b></div>
+<div><span>Symbol error probability</span><b id="st_p"></b><small>bits wrong ÷ bits transmitted (in BPSK one bit is one symbol)</small></div>
+</div>
+</figure>
+</main>
+<script>
+const WB=16,SPB=64,L=WB*SPB,NF=4096,TAU=2*Math.PI;
+const $=id=>document.getElementById(id);
+const V=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const col=b=>V(b?"--one":"--zero");
+const fmt=v=>{const t=+v.toFixed(2);return(t===0?"0":String(t)).replace("-","−")};
+const nice=v=>{const e=Math.pow(10,Math.floor(Math.log10(v))),f=v/e;return(f<=1?1:f<=2?2:f<=5?5:10)*e};
+let base=0,hist=[1,0,1,1,0,0,1,0,1,1,1,0,0,1,0,1],tt=16,run=!matchMedia("(prefers-reduced-motion: reduce)").matches,last=0,avg=null,shownK=-1;
+const get=i=>hist[i-base]??0;
+const randn=()=>Math.sqrt(-2*Math.log(Math.random()+1e-12))*Math.cos(TAU*Math.random());
+let gs=Array.from({length:9},randn),nz=hist.map(()=>randn()),np=hist.map(()=>Float32Array.from({length:SPB},randn)),cnt={k:16,n:0,e:0};
+function erfc(x){const z=Math.abs(x),t=1/(1+.3275911*z),r=t*(.254829592+t*(-.284496736+t*(1.421413741+t*(-1.453152027+t*1.061405429))))*Math.exp(-z*z);return x>=0?r:2-r}
+const Q=x=>.5*erfc(x/Math.SQRT2);
+function pdpR(){const L=Math.min(8,Math.max(1,Math.round(+$("ntap").value)||1)),d=3,db=Array.from({length:L},(_,l)=>-d*l),lin=db.map(x=>Math.pow(10,x/10)),t=lin.reduce((q,x)=>q+x,0);return{db,P:lin.map(x=>x/t)}}
+const isA=()=>false;
+function pdpP(){return isA()?{db:[0],P:[1]}:pdpR()}
+function tapsN(){return pdpP().P.map((p,l)=>l?Math.sqrt(p/2)*gs[l]:Math.sqrt(p)*Math.hypot(gs[0],gs[8])/Math.SQRT2)}
+let simRes=null,avgR=null,rxKey="",cons=null,consKey="";
+let fx={n:0,e:0};
+function runFixed(){const N=Math.min(1000000,Math.max(1,Math.round(+$("nbits").value)||1)),hh=tapsN(),eb=+$("eb").value,sg=Math.sqrt(1/(2*Math.pow(10,eb/10))),m=new Array(hh.length).fill(1);let e=0;
+for(let n=0;n<N;n++){const b=Math.random()<.5?1:-1;m.unshift(b);m.pop();let y=sg*randn();for(let l=0;l<hh.length;l++)y+=hh[l]*m[l];if((y>0?1:-1)!==b)e++}
+fx={n:N,e}}
+function consSim(hh,eb){const sg=Math.sqrt(1/(2*Math.pow(10,eb/10))),pts=[],m=new Array(hh.length).fill(1);
+for(let n=0;n<400;n++){const b=Math.random()<.5?1:-1;m.unshift(b);m.pop();let I=0;for(let l=0;l<hh.length;l++)I+=hh[l]*m[l];pts.push([I+sg*randn(),sg*randn(),b>0?1:0])}return pts}
+function simBER(){const L=pdpR().P.length,P=pdpR().P,N=100000,B=50,out={a:[],r:[]};
+for(let db=0;db<=14;db++){const sg=Math.sqrt(1/(2*Math.pow(10,db/10)));let ea=0,er=0,h=null;const m=new Array(L).fill(1);
+for(let n=0;n<N;n++){if(n%B===0)h=P.map((q,l)=>l?Math.sqrt(q/2)*randn():Math.sqrt(q)*Math.hypot(randn(),randn())/Math.SQRT2);const b=Math.random()<.5?1:-1;m.unshift(b);m.pop();const w=sg*randn();if((b+w>0?1:-1)!==b)ea++;let y=w;for(let l=0;l<L;l++)y+=h[l]*m[l];if((y>0?1:-1)!==b)er++}
+out.a.push([db,ea/N]);out.r.push([db,er/N])}return out}
+function yk(k,h,sg){let y=0;for(let l=0;l<h.length;l++)y+=h[l]*(get(k-l)?1:-1);return y+sg*nz[k-base]}
+function resetCnt(){runFixed()}
+function box(g,w,h,o){const ML=70,MB=o.mb||40,MT=14,MR=14,pw=w-ML-MR,ph=h-MT-MB,mut=V("--mut"),gr=V("--grid"),X=x=>ML+(x-o.xa)/(o.xb-o.xa)*pw,Y=y=>MT+ph-(y-o.ya)/(o.yb-o.ya)*ph;g.lineWidth=1;
+o.yt.forEach(v=>{g.strokeStyle=v===0?mut:gr;g.beginPath();g.moveTo(ML,Y(v));g.lineTo(ML+pw,Y(v));g.stroke();txt(g,o.yf?o.yf(v):fmt(v),ML-6,Y(v)+4,mut,"right")});
+const sk=o.xt.length>1&&Math.abs(X(o.xt[1][0])-X(o.xt[0][0]))<34?2:1;o.xt.forEach(([x,t],i)=>{g.strokeStyle=gr;g.beginPath();g.moveTo(X(x),MT);g.lineTo(X(x),MT+ph);g.stroke();if(i%sk===0)txt(g,t,X(x),MT+ph+16)});
+g.strokeStyle=mut;g.strokeRect(ML,MT,pw,ph);txt(g,o.xl,ML+pw/2,h-4);ytitle(g,o.yl,13,MT+ph/2);return{X,Y,ML,MT,pw,ph}}
+function nextBit(i){const s=$("src").value;return s==="a"?(i%2?0:1):s==="o"?1:(Math.random()<.5?1:0)}
+function ensure(i){while(base+hist.length<=i){hist.push(nextBit(base+hist.length));nz.push(randn());np.push(Float32Array.from({length:SPB},randn))}if(hist.length>600){hist.splice(0,300);nz.splice(0,300);np.splice(0,300);base+=300}}
+function fft(re,im){const n=re.length;for(let i=1,j=0;i<n;i++){let b=n>>1;for(;j&b;b>>=1)j^=b;j^=b;if(i<j){[re[i],re[j]]=[re[j],re[i]];[im[i],im[j]]=[im[j],im[i]]}}
+for(let len=2;len<=n;len<<=1){const a=-TAU/len;for(let i=0;i<n;i+=len)for(let k=0;k<len/2;k++){const c=Math.cos(a*k),s=Math.sin(a*k),u=i+k,v=u+len/2,tr=re[v]*c-im[v]*s,ti=re[v]*s+im[v]*c;re[v]=re[u]-tr;im[v]=im[u]-ti;re[u]+=tr;im[u]+=ti}}
+return re.map((v,i)=>Math.hypot(v,im[i]))}
+function setup(c){const d=devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;if(c.width!==Math.round(w*d)||c.height!==Math.round(h*d)){c.width=w*d;c.height=h*d}const g=c.getContext("2d");g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,w,h);g.font="12px 'Schibsted Grotesk',system-ui,sans-serif";return{g,w,h}}
+function txt(g,t,x,y,c,al){g.fillStyle=c||V("--mut");g.textAlign=al||"center";g.fillText(t,x,y)}
+function ytitle(g,t,x,y){g.save();g.translate(x,y);g.rotate(-Math.PI/2);txt(g,t,0,0);g.restore()}
+function line(g,pts,c,wd,dash){g.beginPath();pts.forEach((q,i)=>i?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1]));g.strokeStyle=c;g.lineWidth=wd;g.setLineDash(dash||[]);g.stroke();g.setLineDash([])}
+function drawBits(){const bc=$("bits"),k0=Math.floor(tt)-WB+1;bc.innerHTML="";for(let i=k0;i<k0+WB;i++){const b=get(i),el=document.createElement("button");el.dataset.b=b;el.innerHTML="<i>"+b+"</i><small>"+(b?"+a":"−a")+"</small>";el.setAttribute("aria-label","Bit "+i+" is "+b+", sent as "+(b?"plus a":"minus a")+". Click to flip.");el.onclick=()=>{hist[i-base]^=1;shownK=-1;draw()};bc.appendChild(el)}shownK=Math.floor(tt)}
+function calc(a,RB,w0){
+const re=new Array(NF).fill(0),im=new Array(NF).fill(0),W=new Map();
+for(let n=0;n<L;n++){const k=Math.floor(w0+n/SPB),wn=.5-.5*Math.cos(TAU*n/(L-1));re[n]=(get(k)?a:-a)*wn;W.set(k,(W.get(k)||0)+wn)}
+let e0=0;W.forEach(v=>e0+=v*v);const ref=a*a*e0,mg=fft(re,im);
+if(!avg)avg=mg.map(v=>v*v);else if(run)for(let i=0;i<NF;i++)avg[i]+=.02*(mg[i]*mg[i]-avg[i]);
+const df=RB*SPB/NF,K=Math.ceil(6/df),A=k=>Math.sqrt(avg[(k+NF)%NF]/ref);let pk=1;
+for(let k=-K;k<=K;k++)pk=Math.max(pk,A(k));
+return{df,K,A,pk,ref}}
+function axes(g,w,h,o){
+const ML=70,MB=38,MT=14,MR=14,pw=w-ML-MR,ph=h-MT-MB,mut=V("--mut"),gr=V("--grid");
+const X=f=>ML+(f-o.xa)/(o.xb-o.xa)*pw,Y=v=>MT+ph-v/o.YM*ph;g.lineWidth=1;
+for(let v=0;v<=o.YM+1e-9;v+=o.st){g.strokeStyle=gr;g.beginPath();g.moveTo(ML,Y(v));g.lineTo(ML+pw,Y(v));g.stroke();txt(g,fmt(v),ML-6,Y(v)+4,mut,"right")}
+o.xt.forEach(([f,t])=>{g.strokeStyle=gr;g.beginPath();g.moveTo(X(f),MT);g.lineTo(X(f),MT+ph);g.stroke();txt(g,t,X(f),MT+ph+16)});
+g.strokeStyle=mut;g.strokeRect(ML,MT,pw,ph);
+txt(g,o.xtitle,ML+pw/2,h-4);ytitle(g,"Amplitude",13,MT+ph/2);
+g.save();g.beginPath();g.rect(ML,MT,pw,ph);g.clip();
+return{X,Y,ML,MT,pw,ph}}
+const ticks=(a,b,s,f)=>{const o=[];for(let v=a;v<=b+1e-9;v+=s)o.push([v,f?f(v):fmt(v)]);return o};
+function draw(){
+const a=1,RB=+$("rb").value,FC=+$("fc").value,w0=tt-WB,mut=V("--mut"),gr=V("--grid"),ink=V("--ink"),pas=V("--pass");
+ensure(Math.floor(tt)+1);
+if(shownK!==Math.floor(tt))drawBits();
+$("v_rb").textContent=fmt(RB)+" kHz";$("v_fc").textContent=fmt(FC)+" GHz";
+$("go").textContent=run?"Pause":"Start";
+const S=calc(a,RB,w0),pkp=.5*S.pk,st=nice(pkp*1.05/5),YM=Math.ceil(pkp*1.05/st)*st;
+const timeAxes=(g,w,h,lab,ymx)=>{const ML=70,MB=38,MT=14,MR=14,pw=w-ML-MR,ph=h-MT-MB,bw=pw/WB,ym=ymx||a*1.5,every=bw>50?1:bw>26?2:4;
+const X=t=>ML+(t-w0)/WB*pw,Y=v=>MT+ph/2-v/ym*ph/2;g.lineWidth=1;
+g.save();g.beginPath();g.rect(ML,MT,pw,ph);g.clip();
+for(let k=Math.floor(w0);k<=Math.floor(tt);k++){const b=get(k),c=col(b);g.globalAlpha=.1;g.fillStyle=c;g.fillRect(X(k),MT,bw,ph);g.globalAlpha=1;txt(g,lab(b),X(k)+bw/2,MT+15,c)}
+for(let k=Math.ceil(w0);k<=Math.floor(tt);k++){g.strokeStyle=gr;g.beginPath();g.moveTo(X(k),MT);g.lineTo(X(k),MT+ph);g.stroke()}
+g.restore();
+for(let k=Math.ceil(w0);k<=Math.floor(tt);k++)if(k%every===0)txt(g,fmt(k/RB),X(k),MT+ph+16);
+(ymx?Array.from({length:2*ymx+1},(_,i)=>[i-ymx,fmt(i-ymx)]).filter(q=>ymx<4||q[0]%2===0):[[a,fmt(a)],[0,"0"],[-a,fmt(-a)]]).forEach(([v,t])=>{g.strokeStyle=v===0?mut:gr;g.beginPath();g.moveTo(ML,Y(v));g.lineTo(ML+pw,Y(v));g.stroke();txt(g,t,ML-6,Y(v)+4,mut,"right")});
+g.strokeStyle=mut;g.strokeRect(ML,MT,pw,ph);
+txt(g,"Time (ms)",ML+pw/2,h-4);ytitle(g,"Amplitude (V)",13,MT+ph/2);
+g.save();g.beginPath();g.rect(ML,MT,pw,ph);g.clip();g.lineJoin="round";
+return{X,Y}};
+{const{g,w,h}=setup($("t1")),{X,Y}=timeAxes(g,w,h,b=>b);g.lineWidth=3;
+let prev=null;
+for(let k=Math.floor(w0);k<=Math.floor(tt);k++){const b=get(k),y=Y(b?a:-a);g.strokeStyle=col(b);g.beginPath();if(prev!==null){g.moveTo(X(k),prev);g.lineTo(X(k),y)}else g.moveTo(X(k),y);g.lineTo(X(k+1),y);g.stroke();prev=y}
+g.restore()}
+{const{g,w,h}=setup($("t2")),{X,Y}=timeAxes(g,w,h,b=>b?"0°":"180°"),cpb=Math.max(2,Math.round(FC)),n=Math.max(60,cpb*16),ref=[];
+for(let j=0;j<=WB*n;j++){const t=w0+j/n;ref.push([X(t),Y(Math.cos(TAU*cpb*t))])}
+line(g,ref,mut,1.2,[4,4]);
+for(let k=Math.floor(w0);k<=Math.floor(tt);k++){const b=get(k),pts=[];for(let j=0;j<=n;j++){const t=k+j/n;pts.push([X(t),Y((b?a:-a)*Math.cos(TAU*cpb*t))])}line(g,pts,col(b),2.6)}
+for(let k=Math.floor(w0)+1;k<=Math.floor(tt);k++)if(get(k)!==get(k-1)){g.strokeStyle=ink;g.lineWidth=1.5;g.beginPath();g.moveTo(X(k),Y(1.5));g.lineTo(X(k),Y(-1.5));g.stroke()}
+g.restore()}
+{const{g,w,h}=setup($("f1")),o=axes(g,w,h,{xa:-6,xb:6,xt:ticks(-6,6,1),YM:Math.ceil(S.pk*1.05/nice(S.pk*1.05/5))*nice(S.pk*1.05/5),st:nice(S.pk*1.05/5),xtitle:"Frequency (kHz)"}),{X,Y}=o;
+[[-RB,"−Rb"],[RB,"Rb = "+fmt(RB)+" kHz"]].forEach(([f,t])=>{g.strokeStyle=mut;g.setLineDash([3,3]);g.beginPath();g.moveTo(X(f),o.MT);g.lineTo(X(f),o.MT+o.ph);g.stroke();g.setLineDash([]);txt(g,t,X(f)+4,o.MT+o.ph-8,mut,"left")});
+const th=[],ps=[];
+for(let i=-300;i<=300;i++){const f=i/300*6,x=f/RB,s=Math.abs(x)<1e-9?1:Math.sin(Math.PI*x)/(Math.PI*x);th.push([X(f),Y(Math.abs(s))])}
+for(let k=-S.K;k<=S.K;k++)ps.push([X(k*S.df),Y(S.A(k))]);
+line(g,ps,ink,2.5);g.restore()}
+{const{g,w,h}=setup($("f2")),ML=70,MB=78,MT=14,MR=14,pw=(w-ML-MR)/3,ph=h-MT-MB,R=2*RB,st2=nice(S.pk*1.05/5),Y2=Math.ceil(S.pk*1.05/st2)*st2,Y=v=>MT+ph-v/Y2*ph,g7=v=>String(+v.toFixed(7)).replace("-","−");
+const px=p=>ML+p*pw,Xf=(p,d)=>px(p)+(d+R)/(2*R)*pw;
+const PN=[{c:-FC,nm:["−fc − fm","−fc","−fc + fm"],t:"passband, centred at −fc",k:.5,col:pas},{c:0,nm:["−fm","0","fm"],t:"baseband, centred at 0",k:1,col:ink},{c:FC,nm:["fc − fm","fc","fc + fm"],t:"passband, centred at +fc",k:.5,col:pas}];
+g.lineWidth=1;
+for(let v=0;v<=Y2+1e-9;v+=st2){g.strokeStyle=gr;g.beginPath();g.moveTo(ML,Y(v));g.lineTo(ML+3*pw,Y(v));g.stroke();txt(g,fmt(v),ML-6,Y(v)+4,mut,"right")}
+PN.forEach((P,p)=>{
+[-RB,0,RB].forEach((d,i)=>{const x=Xf(p,d);g.strokeStyle=gr;g.beginPath();g.moveTo(x,MT);g.lineTo(x,MT+ph);g.stroke();txt(g,P.nm[i],x,MT+ph+16,ink);g.font="11px 'Schibsted Grotesk',system-ui,sans-serif";txt(g,p===1?g7(d)+" kHz":g7(P.c+d/1e6)+" GHz",x,MT+ph+(i===1?47:31),mut);g.font="12px 'Schibsted Grotesk',system-ui,sans-serif"});
+g.save();g.beginPath();g.rect(px(p),MT,pw,ph);g.clip();
+const th=[],ps=[];
+for(let i=-300;i<=300;i++){const d=i/300*R,x=d/RB,sn=Math.abs(x)<1e-9?1:Math.sin(Math.PI*x)/(Math.PI*x);th.push([Xf(p,d),Y(P.k*Math.abs(sn))])}
+for(let k=-S.K;k<=S.K;k++)ps.push([Xf(p,k*S.df),Y(P.k*S.A(k))]);
+line(g,ps,P.col,2.5);g.restore();
+txt(g,P.t,px(p)+pw/2,MT+14,ink)});
+g.strokeStyle=mut;g.strokeRect(ML,MT,3*pw,ph);
+[1,2].forEach(p=>{g.strokeStyle=mut;g.setLineDash([5,4]);g.beginPath();g.moveTo(px(p),MT);g.lineTo(px(p),MT+ph);g.stroke();g.setLineDash([]);g.fillStyle=V("--surf");g.fillRect(px(p)-34,MT+ph-26,68,18);txt(g,"axis break",px(p),MT+ph-13,mut)});
+txt(g,"Frequency (centre of each panel shown on the axis)",ML+1.5*pw,h-4);ytitle(g,"Amplitude",13,MT+ph/2)}
+{const hh=tapsN(),{db,P}=pdpP(),eb=+$("eb").value,sg=Math.sqrt(1/(2*Math.pow(10,eb/10))),NL=Math.max(hh.length,4),xt=Array.from({length:NL},(_,l)=>[l,fmt(l/RB)]),lrow=(g,o)=>{g.font="11px 'Schibsted Grotesk',system-ui,sans-serif";for(let l=0;l<NL;l+=(o.X(1)-o.X(0)<34?2:1))txt(g,"l = "+l,o.X(l),o.MT+o.ph+31,mut)};
+$("v_eb").textContent=eb+" dB";$("ntap").disabled=isA();$("rt").disabled=isA();
+{const{g,w,h}=setup($("c_p")),o=box(g,w,h,{xa:-.5,xb:NL-.5,ya:0,yb:1,yt:[0,.25,.5,.75,1],xt,xl:"Delay l·Tb (ms)",yl:"Tap power P[l]",mb:60});
+g.font="11px 'Schibsted Grotesk',system-ui,sans-serif";
+P.forEach((v,l)=>{g.globalAlpha=.85;g.fillStyle=pas;g.fillRect(o.X(l-.3),o.Y(v),o.X(l+.3)-o.X(l-.3),o.Y(0)-o.Y(v));g.globalAlpha=1;txt(g,fmt(db[l])+" dB",o.X(l),o.Y(v)-6,ink)});
+lrow(g,o)}
+{const{g,w,h}=setup($("c_h"));let my=1;hh.forEach(v=>my=Math.max(my,Math.abs(v)*1.15));const yb=Math.ceil(my*2)/2,o=box(g,w,h,{xa:-.5,xb:NL-.5,ya:-yb,yb,yt:[-yb,-yb/2,0,yb/2,yb],xt,xl:"Delay l·Tb (ms)",yl:"Tap gain h[l]",mb:60});
+g.font="11px 'Schibsted Grotesk',system-ui,sans-serif";
+hh.forEach((v,l)=>{const sd=Math.sqrt(l?P[l]/2:P[l]);[sd,-sd].forEach(d=>{g.strokeStyle=mut;g.lineWidth=1.5;g.setLineDash([4,3]);g.beginPath();g.moveTo(o.X(l-.35),o.Y(d));g.lineTo(o.X(l+.35),o.Y(d));g.stroke();g.setLineDash([])});
+g.strokeStyle=ink;g.lineWidth=3;g.beginPath();g.moveTo(o.X(l),o.Y(0));g.lineTo(o.X(l),o.Y(v));g.stroke();g.beginPath();g.arc(o.X(l),o.Y(v),5,0,TAU);g.fillStyle=pas;g.fill();txt(g,fmt(v),o.X(l),o.Y(v)+(v>=0?-10:18),ink)});
+lrow(g,o)}
+}
+{const hh=tapsN(),eb=+$("eb").value,sg=Math.sqrt(1/(2*Math.pow(10,eb/10))),sgp=sg*Math.sqrt(SPB/2),cpb=Math.max(2,Math.round(FC)),k0=Math.max(base,Math.floor(w0)-1),k1=Math.floor(tt),RX={};
+for(let k=k0;k<=k1;k++){let ys=0;for(let l=0;l<hh.length;l++)ys+=hh[l]*(get(k-l)?1:-1);const nn=np[k-base],r=new Float64Array(SPB),c=new Float64Array(SPB),x=new Float64Array(SPB);
+for(let j=0;j<SPB;j++){const th=TAU*cpb*(k+j/SPB);c[j]=ys*Math.cos(th);r[j]=c[j]+sgp*nn[j];x[j]=2*r[j]*Math.cos(th)}
+RX[k]={ys,r,c,x}}
+{const{g,w,h}=setup($("t3")),shn=$("shn").checked;let ysm=1;for(let k=k0;k<=k1;k++)ysm=Math.max(ysm,Math.abs(RX[k].ys));
+const ymx=Math.max(2,Math.ceil(ysm*1.25+(shn?sgp*1.5:0))),{X,Y}=timeAxes(g,w,h,b=>b,ymx),n2=cpb*24,rf=[];
+for(let k=Math.floor(w0);k<=k1;k++)for(let j=0;j<=n2;j++){const t=k+j/n2;rf.push([X(t),Y(Math.cos(TAU*cpb*t))])}
+line(g,rf,mut,1.2,[4,4]);
+if(shn){const pr=[];for(let k=Math.floor(w0);k<=k1;k++)for(let j=0;j<SPB;j++)pr.push([X(k+j/SPB),Y(RX[k].r[j])]);g.globalAlpha=.55;line(g,pr,mut,1);g.globalAlpha=1}
+for(let k=Math.floor(w0);k<=k1;k++){const pc=[];for(let j=0;j<=n2;j++){const t=k+j/n2;pc.push([X(t),Y(RX[k].ys*Math.cos(TAU*cpb*t))])}line(g,pc,col(RX[k].ys>0?1:0),2.6)}
+g.restore()}
+{const{g,w,h}=setup($("f3")),ML=70,MB=78,MT=14,MR=14,pw=(w-ML-MR)/2,ph=h-MT-MB,R=2*RB,df=S.df,re=new Array(NF).fill(0),im=new Array(NF).fill(0),g7=v=>String(+v.toFixed(7)).replace("-","−");
+for(let n=0;n<L;n++){const tau=w0+n/SPB,k=Math.floor(tau),j=Math.min(SPB-1,Math.floor((tau-k)*SPB+1e-6));re[n]=RX[k].r[j]*(.5-.5*Math.cos(TAU*n/(L-1)))}
+const mg=fft(re,im),key=cpb+"|"+eb+"|"+hh.map(x=>x.toFixed(3)).join();
+if(key!==rxKey||!avgR){rxKey=key;avgR=mg.map(v=>v*v)}else if(run)for(let i=0;i<NF;i++)avgR[i]+=.02*(mg[i]*mg[i]-avgR[i]);
+const kc=cpb*64,AR=(p,i)=>Math.sqrt(avgR[((p?kc:NF-kc)+i+NF)%NF]/S.ref);
+let pk=.5*S.pk;for(let p=0;p<2;p++)for(let i=-S.K;i<=S.K;i++)pk=Math.max(pk,AR(p,i));
+const st=nice(pk*1.05/5),YM=Math.ceil(pk*1.05/st)*st,Y=v=>MT+ph-v/YM*ph,px=p=>ML+p*pw,Xf=(p,d)=>px(p)+(d+R)/(2*R)*pw;
+g.lineWidth=1;
+for(let v=0;v<=YM+1e-9;v+=st){g.strokeStyle=gr;g.beginPath();g.moveTo(ML,Y(v));g.lineTo(ML+2*pw,Y(v));g.stroke();txt(g,fmt(v),ML-6,Y(v)+4,mut,"right")}
+[0,1].forEach(p=>{const c=p?FC:-FC,nm=p?["fc − fm","fc","fc + fm"]:["−fc − fm","−fc","−fc + fm"];
+[-RB,0,RB].forEach((d,i)=>{const x=Xf(p,d);g.strokeStyle=gr;g.beginPath();g.moveTo(x,MT);g.lineTo(x,MT+ph);g.stroke();txt(g,nm[i],x,MT+ph+16,ink);g.font="11px 'Schibsted Grotesk',system-ui,sans-serif";txt(g,g7(c+d/1e6)+" GHz",x,MT+ph+(i===1?47:31),mut);g.font="12px 'Schibsted Grotesk',system-ui,sans-serif"});
+g.save();g.beginPath();g.rect(px(p),MT,pw,ph);g.clip();
+const tr=[],rc=[];for(let i=-S.K;i<=S.K;i++){tr.push([Xf(p,i*df),Y(.5*S.A(i))]);rc.push([Xf(p,i*df),Y(AR(p,i))])}
+line(g,tr,pas,1.8,[6,4]);line(g,rc,ink,2.3);g.restore();
+txt(g,p?"received, around +fc":"received, around −fc",px(p)+pw/2,MT+14,ink)});
+g.strokeStyle=mut;g.strokeRect(ML,MT,2*pw,ph);
+g.setLineDash([5,4]);g.beginPath();g.moveTo(px(1),MT);g.lineTo(px(1),MT+ph);g.stroke();g.setLineDash([]);g.fillStyle=V("--surf");g.fillRect(px(1)-34,MT+ph-26,68,18);txt(g,"axis break",px(1),MT+ph-13,mut);
+txt(g,"Frequency (GHz); fm = Rb",ML+pw,h-4);ytitle(g,"Amplitude",13,MT+ph/2)}
+{const{g,w,h}=setup($("t4")),ks=[];for(let k=k0;k<=k1;k++)ks.push(k);
+const xs=[],ys=[];let cum=0,my=1;
+ks.forEach(k=>{for(let j=0;j<SPB;j++)xs.push(RX[k].x[j])});
+for(let i=0;i<xs.length;i++){cum+=xs[i];if(i>=SPB)cum-=xs[i-SPB];ys.push(i>=SPB-1?cum/SPB:NaN);my=Math.max(my,Math.abs(xs[i]))}
+const ymx=Math.max(2,Math.ceil(my*1.05)),{X,Y}=timeAxes(g,w,h,b=>b,ymx),pxs=[],pys=[];
+ks.forEach((k,ik)=>{if(k<Math.floor(w0))return;for(let j=0;j<SPB;j++){const i=ik*SPB+j,t=k+j/SPB;pxs.push([X(t),Y(xs[i])]);if(!Number.isNaN(ys[i]))pys.push([X(t),Y(ys[i])])}});
+line(g,pxs,mut,1);line(g,pys,ink,3);
+ks.forEach((k,ik)=>{if(k<Math.floor(w0))return;const i=ik*SPB+SPB-1,v=ys[i];if(Number.isNaN(v))return;const d=v>0?1:0,bad=d!==get(k),c=bad?V("--bad"):col(d),x=X(k+(SPB-1)/SPB),y=Y(v);
+g.beginPath();g.arc(x,y,5,0,TAU);g.fillStyle=c;g.fill();if(bad){g.strokeStyle=c;g.lineWidth=2;g.beginPath();g.arc(x,y,9,0,TAU);g.stroke()}});
+g.restore()}
+{const{g,w,h}=setup($("c_con")),ck=hh.map(x=>x.toFixed(3)).join()+"|"+eb;
+if(ck!==consKey||!cons){consKey=ck;cons=consSim(hh,eb)}
+const live=[];for(let k=Math.floor(w0);k<=k1-1;k++){const R=RX[k];let I=0,Q=0;for(let j=0;j<SPB;j++){const th=TAU*cpb*(k+j/SPB);I+=2*R.r[j]*Math.cos(th);Q-=2*R.r[j]*Math.sin(th)}live.push([I/SPB,Q/SPB,get(k)])}
+let mx=1.5;cons.concat(live).forEach(q=>mx=Math.max(mx,Math.abs(q[0]),Math.abs(q[1])));
+const Rr=Math.max(2,Math.ceil(mx*1.05)),sp=Rr>4?2:1,tk=ticks(-Rr,Rr,sp),o=box(g,w,h,{xa:-Rr,xb:Rr,ya:-Rr,yb:Rr,yt:tk.map(q=>q[0]),xt:tk,xl:"In-phase I (V)",yl:"Quadrature Q (V)",mb:46});
+g.strokeStyle=V("--bad");g.lineWidth=1.5;g.setLineDash([5,4]);g.beginPath();g.moveTo(o.X(0),o.MT);g.lineTo(o.X(0),o.MT+o.ph);g.stroke();g.setLineDash([]);
+txt(g,"decide 0",o.X(-Rr/2),o.MT+14,mut);txt(g,"decide 1",o.X(Rr/2),o.MT+14,mut);
+[-1,1].forEach(v=>{g.strokeStyle=ink;g.lineWidth=1.2;g.setLineDash([3,3]);g.beginPath();g.arc(o.X(v),o.Y(0),10,0,TAU);g.stroke();g.setLineDash([])});
+let err=0;g.globalAlpha=.6;cons.forEach(q=>{if((q[0]>0?1:0)!==q[2])err++;g.beginPath();g.arc(o.X(q[0]),o.Y(q[1]),3,0,TAU);g.fillStyle=col(q[2]);g.fill()});g.globalAlpha=1;
+live.forEach(q=>{g.beginPath();g.arc(o.X(q[0]),o.Y(q[1]),6,0,TAU);g.fillStyle=col(q[2]);g.fill();g.strokeStyle=ink;g.lineWidth=2;g.stroke()});
+}
+}
+{$("st_n").textContent=fx.n.toLocaleString();$("st_e").textContent=fx.e.toLocaleString();$("st_p").textContent=fx.n?(fx.e/fx.n).toFixed(4):"none yet"}
+}
+function frame(ts){if(run){tt+=Math.min(.1,(ts-last)/1000)*3;draw()}last=ts;requestAnimationFrame(frame)}
+$("go").onclick=()=>{run=!run;draw()};
+$("rb").addEventListener("input",draw);
+$("fc").addEventListener("input",draw);
+$("src").addEventListener("change",()=>{avg=null;hist.length=Math.max(0,Math.floor(tt)+1-base);nz.length=hist.length;np.length=hist.length;draw()});
+["ntap"].forEach(i=>$(i).addEventListener("input",()=>{resetCnt();draw()}));
+$("eb").addEventListener("input",()=>{resetCnt();draw()});
+$("rt").onclick=()=>{gs=Array.from({length:9},randn);resetCnt();draw()};
+$("shn").addEventListener("change",draw);
+$("rc").onclick=()=>{runFixed();draw()};
+$("nbits").addEventListener("change",()=>{runFixed();draw()});
+addEventListener("resize",draw);
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change",draw);
+runFixed();draw();requestAnimationFrame(frame);
+</script>
+</body>
+</html>
